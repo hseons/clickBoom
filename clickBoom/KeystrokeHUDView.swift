@@ -160,7 +160,9 @@ final class KeystrokeHUDController: ObservableObject {
             self?.hideIfEmpty()
         }
 
-        Publishers.MergeMany([
+        // 同 RuntimeController：显式声明数组类型，避免旧版编译器在长链
+        // eraseToAnyPublisher() 上做类型推断超时。
+        let triggers: [AnyPublisher<Void, Never>] = [
             state.$keystrokeHUDEnabled.map { _ in () }.eraseToAnyPublisher(),
             state.$keystrokeHUDSizeRaw.map { _ in () }.eraseToAnyPublisher(),
             state.$keystrokeHUDPlacementRaw.map { _ in () }.eraseToAnyPublisher(),
@@ -170,7 +172,9 @@ final class KeystrokeHUDController: ObservableObject {
             InputPermission.shared.$isGranted.map { _ in () }.eraseToAnyPublisher(),
             RuntimeController.shared.$status.map { _ in () }.eraseToAnyPublisher(),
             RuntimeController.shared.$targetApp.map { _ in () }.eraseToAnyPublisher()
-        ])
+        ]
+
+        Publishers.MergeMany(triggers)
         .receive(on: RunLoop.main)
         .sink { [weak self] in self?.sync() }
         .store(in: &cancellables)

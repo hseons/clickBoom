@@ -94,7 +94,10 @@ final class RuntimeController: ObservableObject {
         }
 
         // @Published 在写入前发送，切到下一个主线程回合再读取完整设置。
-        Publishers.MergeMany([
+        // 逐个列出再交给 MergeMany：直接内联 18 个 publisher 会让类型检查在
+        // Xcode 26.6（CI 的 Swift 6.3）上超时，本机的 6.4 又不报错，
+        // 所以显式声明数组类型，任何编译器都只做一次元素转换。
+        let triggers: [AnyPublisher<Void, Never>] = [
             state.$isEnabled.map { _ in () }.eraseToAnyPublisher(),
             state.$pauseUntil.map { _ in () }.eraseToAnyPublisher(),
             state.$excludedApps.map { _ in () }.eraseToAnyPublisher(),
@@ -112,7 +115,9 @@ final class RuntimeController: ObservableObject {
             state.$trailEnabled.map { _ in () }.eraseToAnyPublisher(),
             state.$spotlightEnabled.map { _ in () }.eraseToAnyPublisher(),
             permission.$isGranted.map { _ in () }.eraseToAnyPublisher()
-        ])
+        ]
+
+        Publishers.MergeMany(triggers)
         .receive(on: RunLoop.main)
         .sink { [weak self] in self?.refresh() }
         .store(in: &subscriptions)
