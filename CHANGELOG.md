@@ -17,6 +17,7 @@
 - 新增 `clickBoom/DeepLinkPresetLogic.swift`（纯解析与校验，可单测）与 `clickBoom/Info.plist`（注册 `clickboom` URL scheme），`AppDelegate` 通过 `application(_:open:)` 处理链接。
 - 修掉「点了链接却像没反应」：导入 / 导出结果提示与待确认的 JSON 导入原本是视图本地状态，占着同一个窗口的 sheet 位置，深链确认要等用户手动关掉弹窗才出现。现在三个状态都上提到 `AppState`，深链到达时先清空它们再弹确认，实测投递后 0.1 秒内出现。
 - 深链解析拆出纯函数 `PresetDeepLinkRouter.resolve(_:)` 与 `note(candidates:failures:)`：多条链接一起进来时提示「一次收到 N 条链接，只处理第一条」，并单独说明跳过了几条坏链接，不再把「跳过」藏起来。
+- 把 `RuntimeController` / `KeystrokeHUDView` 里内联的 `Publishers.MergeMany` 长链拆成显式标注类型的数组：Xcode 26.6（Swift 6.3）会在原来的写法上报「the compiler is unable to type-check this expression in reasonable time」，本机的 Swift 6.4 不报。行为不变。
 - 本版共 205 个测试（其中深链 24 个）。
 
 ## [1.13.0] - 2026-11-24（本地交付，未公开发布）

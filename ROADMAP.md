@@ -17,6 +17,8 @@
 - `swift test`：205 项通过（1.13 的 173 项 + 深链 24 项 + 放大镜 / 点击抑制 / HUD 位置 8 项）；Xcode Debug 构建无代码警告。
 - 深链确认 sheet 的真机时序：投递 `clickboom://preset` 后 0.1 秒内出现 420pt 宽的确认窗口，不再被上一条导入 / 导出提示挡住。
 - 通用 DMG 用 `scripts/release.sh` 打出，Apple Development 签名 + 时间戳，保留 App Sandbox，未公证；首次打开需在「系统设置 → 隐私与安全性」放行一次。
+- 发布后 CI 在 GitHub runner（Xcode 26.6 / Swift 6.3）上编译失败：`RuntimeController.swift:97` 的 `Publishers.MergeMany` 内联 17 个 `eraseToAnyPublisher()` 类型检查超时（本机 Swift 6.4 不报）。已改为先声明 `let triggers: [AnyPublisher<Void, Never>]` 再传给 `MergeMany`，`KeystrokeHUDView` 同形态的 9 个一并拆开；纯编译期重构，205 项测试与 Debug 构建仍通过。修好后重打 DMG 并替换 Release 附件。
+- 发布包 SHA-256：`f86f8772094578ae24b8c3ddf8122b4e6d92087a1c6dce4b3088b76221a83c97`（2.9 MB，与 GitHub Release 附件一致）。
 - 标注固定穿透、放大镜按住 / 松开、首次屏幕录制授权弹窗与多屏定位仍缺真机交互证据（本轮屏幕处于锁定态，无法点击），列在遗留。
 
 ## 已交付：1.12 输入可视化与演示模式
