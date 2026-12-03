@@ -19,6 +19,7 @@
 - 通用 DMG 用 `scripts/release.sh` 打出，Apple Development 签名 + 时间戳，保留 App Sandbox，未公证；首次打开需在「系统设置 → 隐私与安全性」放行一次。
 - 发布后 CI 在 GitHub runner（Xcode 26.6 / Swift 6.3）上编译失败：`RuntimeController.swift:97` 的 `Publishers.MergeMany` 内联 17 个 `eraseToAnyPublisher()` 类型检查超时（本机 Swift 6.4 不报）。已改为先声明 `let triggers: [AnyPublisher<Void, Never>]` 再传给 `MergeMany`，`KeystrokeHUDView` 同形态的 9 个一并拆开；纯编译期重构，205 项测试与 Debug 构建仍通过。修好后重打 DMG 并替换 Release 附件。
 - 发布包 SHA-256：`f86f8772094578ae24b8c3ddf8122b4e6d92087a1c6dce4b3088b76221a83c97`（2.9 MB，与 GitHub Release 附件一致）。
+- `.github/workflows/release.yml` 改为只支持手动触发：推 tag 触发的那次构建拿不到发布签名，产物用不上；macOS runner 排队被取消还会在 Release 页面留红叉被误读成构建失败。验证归 CI（每次 push 到 main 跑测试 + Debug 构建），发布归本地 `scripts/release.sh`。
 - 标注固定穿透、放大镜按住 / 松开、首次屏幕录制授权弹窗与多屏定位仍缺真机交互证据（本轮屏幕处于锁定态，无法点击），列在遗留。
 
 ## 已交付：1.12 输入可视化与演示模式

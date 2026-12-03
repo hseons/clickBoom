@@ -1,9 +1,11 @@
 name: Release
 
-# 推 tag 或手动触发时构建验证包；正式 Release 由本地公证后的包单独发布。
+# 手动触发时构建验证包；正式 Release 由本地 scripts/release.sh 打包上传。
+#
+# 不再跟 tag 绑定：推 tag 时那次构建拿不到发布用的签名身份，产物也用不上，
+# 而 macOS runner 排队经常直接把 job 取消，Release 页面上留一个红叉会被误读成
+# 「这个版本没构建成功」。验证归 CI（main 每次 push 都跑），发布归本地脚本。
 on:
-  push:
-    tags: ["v*"]
   workflow_dispatch:
 
 permissions:

@@ -169,7 +169,15 @@ xcodebuild ... -derivedDataPath "${TMPDIR}/clickboom-build"
 PUBLISH=1 SIGN_IDENTITY="Developer ID Application: ..." NOTARY_PROFILE=clickboom ./scripts/release.sh   # 公证后传到 GitHub Release（需 gh 已登录）
 ```
 
-推 `v*` 标签时，GitHub Actions 会构建并保存一个 ad-hoc 签名的 workflow artifact 用于验证，不会上传到 Release。正式 Release 使用本地 Developer ID 签名并公证的 DMG；说明由 `scripts/changelog-notes.sh` 从 `CHANGELOG.md` 提取当前版本段落。
+发布由本地脚本完成，说明由 `scripts/changelog-notes.sh` 从 `CHANGELOG.md` 提取当前版本段落。GitHub Actions 只做验证：CI 在每次 push 到 main 时跑 `swift test` 和 Debug 构建；`.github/workflows/release.yml` 改成手动触发，构建一个 ad-hoc 签名的 workflow artifact 供排查，不上传 Release（推 tag 不再触发它——那次构建拿不到发布签名，macOS runner 排队时又容易被取消，只会给 Release 页面留一个红叉）。
+
+没有 Developer ID 证书时，按现有分发方式发布（Apple Development 签名 + 时间戳，不公证）：
+
+```bash
+PUBLISH=1 ALLOW_UNNOTARIZED=1 ./scripts/release.sh
+```
+
+脚本会拒绝 ad-hoc 包和缺时间戳的包上 Release；没有 `ALLOW_UNNOTARIZED=1` 时直接报错，避免手误把验证包推出去。
 
 需要正式分发（不再被 Gatekeeper 拦截）时，用 Developer ID 证书签名并公证：
 
