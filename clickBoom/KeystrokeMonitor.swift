@@ -257,8 +257,9 @@ private nonisolated func keystrokeTapCallback(
         }
     }
 
+    let capturedCharacters = characters
     Task { @MainActor in
-        monitor.handleTapEvent(type: type, keyCode: keyCode, flags: flags, characters: characters)
+        monitor.handleTapEvent(type: type, keyCode: keyCode, flags: flags, characters: capturedCharacters)
     }
     return Unmanaged.passUnretained(event)
 }

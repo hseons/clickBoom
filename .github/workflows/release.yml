@@ -1,14 +1,13 @@
 name: Release
 
-# 推 tag（v1.3.0）时自动构建通用 DMG 并补到 Release；
-# 也可以在 Actions 页面手动触发，只产出 workflow artifact。
+# 推 tag 或手动触发时构建验证包；正式 Release 由本地公证后的包单独发布。
 on:
   push:
     tags: ["v*"]
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   dmg:
@@ -43,32 +42,7 @@ jobs:
         run: ./scripts/release.sh
 
       - name: 上传 workflow artifact
-        if: ${{ !startsWith(github.ref, 'refs/tags/') }}
         uses: actions/upload-artifact@v5
         with:
           name: ClickBoom-dmg
           path: dist/*.dmg
-
-      # 只在还没有 DMG 附件时补上去：本地正式签名的包优先级更高，不会被 CI 的 ad-hoc 包覆盖
-      - name: 补到 GitHub Release
-        if: startsWith(github.ref, 'refs/tags/')
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set -euo pipefail
-          tag="${GITHUB_REF_NAME}"
-          if ! gh release view "$tag" >/dev/null 2>&1; then
-            # Release 说明来自 CHANGELOG.md 对应版本；没有记录时回退到 GitHub 自动生成
-            notes="$(./scripts/changelog-notes.sh "${tag#v}" CHANGELOG.md || true)"
-            if [ -n "$notes" ]; then
-              printf '%s\n' "$notes" > release-notes.md
-              gh release create "$tag" --title "ClickBoom ${tag#v}" --notes-file release-notes.md
-            else
-              gh release create "$tag" --title "ClickBoom ${tag#v}" --generate-notes
-            fi
-          fi
-          if gh release view "$tag" --json assets --jq '.assets[].name' | grep -qE '^ClickBoom-.*\.dmg$'; then
-            echo "Release $tag 已经有 DMG 附件，跳过上传（保留本地签名版本）"
-          else
-            gh release upload "$tag" dist/ClickBoom-*.dmg
-          fi

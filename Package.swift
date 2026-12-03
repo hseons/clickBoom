@@ -14,7 +14,7 @@ let package = Package(
         .executableTarget(
             name: "ClickBoom",
             path: "clickBoom",
-            exclude: ["Assets.xcassets"],
+            exclude: ["Assets.xcassets", "Info.plist"],
             swiftSettings: [
                 .unsafeFlags(["-default-isolation", "MainActor"])
             ]

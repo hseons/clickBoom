@@ -4,6 +4,7 @@ import Foundation
 nonisolated enum RuntimeStatus: Equatable {
     case disabled
     case paused
+    case annotating
     case quietHours(schedule: String)
     case excluded(appName: String)
     case fullScreen(appName: String)
@@ -13,6 +14,7 @@ nonisolated enum RuntimeStatus: Equatable {
     static func resolve(
         isEnabled: Bool,
         isPaused: Bool,
+        isAnnotating: Bool = false,
         isPresentationMode: Bool = false,
         quietHours: QuietHours = QuietHours(),
         isQuietHoursSkipped: Bool = false,
@@ -24,6 +26,8 @@ nonisolated enum RuntimeStatus: Equatable {
     ) -> RuntimeStatus {
         if !isEnabled { return .disabled }
         if isPaused { return .paused }
+        // 标注模式优先于演示模式：两者同时开启时先保证画笔能用，退出后回到演示状态。
+        if isAnnotating { return .annotating }
         // 演示模式：全屏和免打扰都不再静默，但应用排除仍然尊重。
         if isPresentationMode {
             if let excludedApp { return .excluded(appName: excludedApp.name) }
@@ -43,6 +47,7 @@ nonisolated enum RuntimeStatus: Equatable {
         switch self {
         case .disabled: return "特效已关闭"
         case .paused: return "特效已暂停"
+        case .annotating: return "屏幕标注中"
         case .quietHours: return "免打扰时段静默中"
         case .excluded(let name): return "已在「\(name)」中静默"
         case .fullScreen(let name): return "「\(name)」全屏静默中"
@@ -55,6 +60,7 @@ nonisolated enum RuntimeStatus: Equatable {
         switch self {
         case .disabled: return "power"
         case .paused: return "pause.circle.fill"
+        case .annotating: return "pencil.tip.crop.circle"
         case .quietHours: return "moon.zzz.fill"
         case .excluded: return "eye.slash.fill"
         case .fullScreen: return "rectangle.expand.vertical"

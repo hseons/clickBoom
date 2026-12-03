@@ -5,6 +5,11 @@
 # 常用：
 #   ./scripts/release.sh                             # 本机自动签名，输出 dist/ClickBoom-<版本>.dmg
 #   SKIP_SIGN=1 ./scripts/release.sh                 # ad-hoc 签名，保留沙盒权限（CI 或本地验证）
+#   SKIP_TIMESTAMP=1 ./scripts/release.sh            # 时间戳服务不可用时，仅生成本地候选包
+#
+# 发布到 GitHub Release（需要 gh 已登录，工作区干净）：
+#   PUBLISH=1 ALLOW_UNNOTARIZED=1 ./scripts/release.sh     # 无 Developer ID：Apple Development + 时间戳
+#   PUBLISH=1 SIGN_IDENTITY="Developer ID Application: ..." NOTARY_PROFILE=clickboom ./scripts/release.sh
 #
 # 正式分发（需要 Developer ID 证书 + 公证凭据）：
 #   xcrun notarytool store-credentials clickboom \
@@ -35,6 +40,36 @@ APP_NAME="ClickBoom"
 OUT_DIR="$ROOT/dist"
 OUT_DMG="$OUT_DIR/$APP_NAME-$VERSION.dmg"
 
+if [[ -e "$OUT_DMG" ]]; then
+  echo "错误：$OUT_DMG 已存在；请先检查旧产物，避免覆盖。" >&2
+  exit 1
+fi
+if [[ "${PUBLISH:-0}" == "1" && -n "$(git status --porcelain --untracked-files=normal)" ]]; then
+  echo "错误：工作区仍有未提交改动，发布标签不会包含本地源码。" >&2
+  exit 1
+fi
+if [[ "${PUBLISH:-0}" == "1" ]]; then
+  # 有 Developer ID 就走完整流程：签名 + 公证 + 时间戳，缺一项都不发。
+  if [[ "${SIGN_IDENTITY:-}" == "Developer ID Application:"* ]]; then
+    if [[ -z "${NOTARY_PROFILE:-}" || "${SKIP_SIGN:-0}" == "1" || "${SKIP_TIMESTAMP:-0}" == "1" ]]; then
+      echo "错误：用 Developer ID 发布时必须同时签名、公证、打时间戳。" >&2
+      exit 1
+    fi
+  else
+    # 本机没有 Developer ID 时的既有分发方式：Apple Development + 时间戳，不公证。
+    # 这条路必须显式声明，避免哪天手误把 ad-hoc 或离线包推上去。
+    if [[ "${ALLOW_UNNOTARIZED:-0}" != "1" ]]; then
+      echo "错误：当前没有 Developer ID 证书。若确认按既有方式发布（Apple Development 签名、不公证），" >&2
+      echo "      请加 ALLOW_UNNOTARIZED=1。首次打开会在「系统设置 → 隐私与安全性」里提示放行。" >&2
+      exit 1
+    fi
+    if [[ "${SKIP_SIGN:-0}" == "1" || "${SKIP_TIMESTAMP:-0}" == "1" ]]; then
+      echo "错误：发布包不能用 ad-hoc 签名，也不能跳过时间戳。" >&2
+      exit 1
+    fi
+  fi
+fi
+
 # 构建产物放到系统临时目录。仓库若位于 iCloud / 网盘等 File Provider 目录，
 # 产物会被加上 FinderInfo 之类扩展属性，codesign 会报
 # "resource fork, Finder information, or similar detritus not allowed"。
@@ -62,7 +97,13 @@ if [[ "${SKIP_SIGN:-0}" == "1" ]]; then
     CODE_SIGNING_ALLOWED=YES
   )
 elif [[ -n "${SIGN_IDENTITY:-}" ]]; then
-  BUILD_ARGS+=(CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="$SIGN_IDENTITY" OTHER_CODE_SIGN_FLAGS="--timestamp")
+  BUILD_ARGS+=(CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="$SIGN_IDENTITY")
+  if [[ "$SIGN_IDENTITY" == "Developer ID Application:"* ]]; then
+    BUILD_ARGS+=(CODE_SIGN_INJECT_BASE_ENTITLEMENTS=NO)
+  fi
+  if [[ "${SKIP_TIMESTAMP:-0}" != "1" ]]; then
+    BUILD_ARGS+=(OTHER_CODE_SIGN_FLAGS="--timestamp")
+  fi
 else
   # 默认优先用稳定的签名身份（Apple Development 等），而不是 ad-hoc：
   # ad-hoc 的 designated requirement 是 cdhash，每次重新构建都会变，
@@ -71,7 +112,10 @@ else
   AUTO_IDENTITY="$(security find-identity -v -p codesigning 2>/dev/null | sed -n 's/.*"\(Apple Development:.*\)"/\1/p' | head -1)"
   if [[ -n "$AUTO_IDENTITY" ]]; then
     echo "==> 签名身份：$AUTO_IDENTITY"
-    BUILD_ARGS+=(CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="$AUTO_IDENTITY" OTHER_CODE_SIGN_FLAGS="--timestamp")
+    BUILD_ARGS+=(CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="$AUTO_IDENTITY")
+    if [[ "${SKIP_TIMESTAMP:-0}" != "1" ]]; then
+      BUILD_ARGS+=(OTHER_CODE_SIGN_FLAGS="--timestamp")
+    fi
   else
     echo "==> 未找到稳定签名证书，退回 ad-hoc（每次更新都会丢失系统授权）"
     BUILD_ARGS+=(
@@ -113,7 +157,6 @@ ditto "$APP" "$STAGE/$APP_NAME.app"
 ln -s /Applications "$STAGE/Applications"
 
 mkdir -p "$OUT_DIR"
-rm -f "$OUT_DMG"
 hdiutil create -volname "$APP_NAME" -srcfolder "$STAGE" -fs HFS+ -format UDZO -ov "$OUT_DMG" >/dev/null
 
 SIZE="$(du -h "$OUT_DMG" | awk '{print $1}')"
@@ -122,7 +165,10 @@ echo "==> 完成：${OUT_DMG}（${SIZE}）"
 if [[ "${SKIP_SIGN:-0}" == "1" ]]; then
   echo "    注意：这是 ad-hoc 签名构建，保留沙盒权限，但仅适合本地验证，不要直接分发。"
 elif [[ -z "${NOTARY_PROFILE:-}" ]]; then
-  echo "    提示：当前未做公证，别人下载后会被 Gatekeeper 拦一次（见 README「首次打开」）。"
+  echo "    提示：当前未做公证。首次打开需在「系统设置 → 隐私与安全性」中放行。"
+fi
+if [[ "${SKIP_TIMESTAMP:-0}" == "1" ]]; then
+  echo "    提示：本次离线构建跳过签名时间戳；正式分发前应重建带时间戳的产物。"
 fi
 
 # 可选：顺手传到 GitHub Release（PUBLISH=1，需要 gh 已登录）
@@ -153,6 +199,6 @@ if [[ "${PUBLISH:-0}" == "1" ]]; then
       gh release create "$TAG" --title "$APP_NAME $VERSION" --generate-notes
     fi
   fi
-  gh release upload "$TAG" "$OUT_DMG" --clobber
+  gh release upload "$TAG" "$OUT_DMG"
   echo "==> 已发布：https://github.com/hseons/clickBoom/releases/tag/$TAG"
 fi

@@ -347,10 +347,18 @@ class AppState: NSObject, ObservableObject {
         static let clickSoundVolume = "clickSoundVolume"
         static let keystrokeHUDEnabled = "keystrokeHUDEnabled"
         static let keystrokeHUDSize = "keystrokeHUDSize"
+        static let keystrokeHUDPlacement = "keystrokeHUDPlacement"
         static let keystrokeHUDLineCount = "keystrokeHUDLineCount"
         static let keystrokeHUDShowShortcutsOnly = "keystrokeHUDShowShortcutsOnly"
         static let presentationHotKeySpec = "presentationHotKeySpec"
         static let presentationHotkeyEnabled = "presentationHotkeyEnabled"
+        static let annotationHotKeySpec = "annotationHotKeySpec"
+        static let annotationHotkeyEnabled = "annotationHotkeyEnabled"
+        static let annotationAutoEraseEnabled = "annotationAutoEraseEnabled"
+        static let annotationAutoEraseSeconds = "annotationAutoEraseSeconds"
+        static let magnifierHotKeySpec = "magnifierHotKeySpec"
+        static let magnifierHotkeyEnabled = "magnifierHotkeyEnabled"
+        static let magnifierZoom = "magnifierZoom"
     }
 
     private let defaults: UserDefaults
@@ -519,6 +527,9 @@ class AppState: NSObject, ObservableObject {
     @Published var keystrokeHUDSizeRaw: Int = KeystrokeHUDSize.medium.rawValue {
         didSet { defaults.set(keystrokeHUDSizeRaw, forKey: Key.keystrokeHUDSize) }
     }
+    @Published var keystrokeHUDPlacementRaw: String = KeystrokeHUDPlacement.bottomCenter.rawValue {
+        didSet { defaults.set(keystrokeHUDPlacementRaw, forKey: Key.keystrokeHUDPlacement) }
+    }
     @Published var keystrokeHUDLineCount: Int = 2 {
         didSet { defaults.set(keystrokeHUDLineCount, forKey: Key.keystrokeHUDLineCount) }
     }
@@ -532,6 +543,39 @@ class AppState: NSObject, ObservableObject {
     @Published var presentationHotkeyEnabled: Bool = true {
         didSet { defaults.set(presentationHotkeyEnabled, forKey: Key.presentationHotkeyEnabled) }
     }
+    /// 屏幕标注快捷键，默认 ⌃⌥D
+    @Published var annotationHotKeySpec: HotKeySpec = .annotationDefault {
+        didSet { defaults.set(annotationHotKeySpec.storageValue, forKey: Key.annotationHotKeySpec) }
+    }
+    @Published var annotationHotkeyEnabled: Bool = true {
+        didSet { defaults.set(annotationHotkeyEnabled, forKey: Key.annotationHotkeyEnabled) }
+    }
+    /// 标注自动擦除：默认 3 秒，可关闭；秒数限制在 1–10。
+    @Published var annotationAutoEraseEnabled: Bool = true {
+        didSet { defaults.set(annotationAutoEraseEnabled, forKey: Key.annotationAutoEraseEnabled) }
+    }
+    @Published var annotationAutoEraseSeconds: Double = AnnotationAutoErase.defaultSeconds {
+        didSet {
+            let clamped = AnnotationAutoErase.clamped(annotationAutoEraseSeconds)
+            if clamped != annotationAutoEraseSeconds {
+                annotationAutoEraseSeconds = clamped
+                return
+            }
+            defaults.set(clamped, forKey: Key.annotationAutoEraseSeconds)
+        }
+    }
+    @Published var magnifierHotKeySpec: HotKeySpec = .magnifierDefault {
+        didSet { defaults.set(magnifierHotKeySpec.storageValue, forKey: Key.magnifierHotKeySpec) }
+    }
+    @Published var magnifierHotkeyEnabled: Bool = true {
+        didSet { defaults.set(magnifierHotkeyEnabled, forKey: Key.magnifierHotkeyEnabled) }
+    }
+    @Published var magnifierZoom: Int = 2 {
+        didSet {
+            if ![2, 4, 6].contains(magnifierZoom) { magnifierZoom = 2; return }
+            defaults.set(magnifierZoom, forKey: Key.magnifierZoom)
+        }
+    }
 
     @Published private var presetImportRecovery: PresetImportRecovery?
 
@@ -540,6 +584,16 @@ class AppState: NSObject, ObservableObject {
     /// 演示模式（1.12）：临时跳过全屏静默与免打扰，退出后原样恢复。不写入 UserDefaults。
     @Published private(set) var isPresentationMode = false
     private var presentationSnapshot: PresentationSnapshot?
+    /// 屏幕标注（1.13）：标注期间暂停点击特效与键盘 HUD。不写入 UserDefaults。
+    @Published private(set) var isAnnotating = false
+    /// 预设分享深链（1.13）：待确认的分享链接或拒绝原因，面板出现时用 sheet 展示。不写入 UserDefaults。
+    @Published var pendingPresetDeepLinkPrompt: PresetDeepLinkPrompt?
+    /// 预设导入 / 导出的结果提示。放在这里而不是视图里，深链接入时才能先把它收掉，
+    /// 否则 alert 与深链 sheet 抢同一个窗口，sheet 要等 alert 手动关闭才现身。
+    @Published var presetTransferNotice: String?
+    /// JSON 导入的待确认数据与预览文案；同上，深链到来时要能主动清掉。
+    @Published var pendingPresetImport: Data?
+    @Published var presetImportPreview = ""
     /// 当前前台应用被规则要求关拖尾；由 RuntimeController 维护，不持久化。
     var trailSuppressedForCurrentApp = false
 
@@ -624,6 +678,9 @@ class AppState: NSObject, ObservableObject {
         if let value = d.object(forKey: Key.keystrokeHUDSize) as? NSNumber {
             keystrokeHUDSizeRaw = min(max(value.intValue, 0), 2)
         }
+        if let value = d.string(forKey: Key.keystrokeHUDPlacement), KeystrokeHUDPlacement(rawValue: value) != nil {
+            keystrokeHUDPlacementRaw = value
+        }
         if let value = d.object(forKey: Key.keystrokeHUDLineCount) as? NSNumber {
             keystrokeHUDLineCount = min(max(value.intValue, 1), 3)
         }
@@ -635,6 +692,27 @@ class AppState: NSObject, ObservableObject {
         }
         if let value = d.object(forKey: Key.presentationHotkeyEnabled) as? Bool {
             presentationHotkeyEnabled = value
+        }
+        if let value = HotKeySpec(storageValue: d.string(forKey: Key.annotationHotKeySpec)) {
+            annotationHotKeySpec = value
+        }
+        if let value = d.object(forKey: Key.annotationHotkeyEnabled) as? Bool {
+            annotationHotkeyEnabled = value
+        }
+        if let value = d.object(forKey: Key.annotationAutoEraseEnabled) as? Bool {
+            annotationAutoEraseEnabled = value
+        }
+        if let value = d.object(forKey: Key.annotationAutoEraseSeconds) as? NSNumber {
+            annotationAutoEraseSeconds = AnnotationAutoErase.clamped(value.doubleValue)
+        }
+        if let value = HotKeySpec(storageValue: d.string(forKey: Key.magnifierHotKeySpec)) {
+            magnifierHotKeySpec = value
+        }
+        if let value = d.object(forKey: Key.magnifierHotkeyEnabled) as? Bool {
+            magnifierHotkeyEnabled = value
+        }
+        if let value = d.object(forKey: Key.magnifierZoom) as? NSNumber, [2, 4, 6].contains(value.intValue) {
+            magnifierZoom = value.intValue
         }
         if let value = d.object(forKey: Key.autoSilenceInFullScreen) as? Bool {
             autoSilenceInFullScreen = value
@@ -687,6 +765,9 @@ class AppState: NSObject, ObservableObject {
 
     var keystrokeHUDSize: KeystrokeHUDSize {
         KeystrokeHUDSize(rawValue: keystrokeHUDSizeRaw) ?? .medium
+    }
+    var keystrokeHUDPlacement: KeystrokeHUDPlacement {
+        KeystrokeHUDPlacement(rawValue: keystrokeHUDPlacementRaw) ?? .bottomCenter
     }
 
     /// 拖尾是否真正生效：全局开关打开，且当前应用规则没有把它关掉。
@@ -986,10 +1067,18 @@ class AppState: NSObject, ObservableObject {
 
     @discardableResult
     func importPresetArchive(from data: Data) throws -> PresetImportSummary {
-        let result = PresetArchiveCodec.merge(
-            try PresetArchiveCodec.decode(data),
-            into: savedPresets
-        )
+        try applyImportedPresets(PresetArchiveCodec.decode(data))
+    }
+
+    /// 分享深链只带一个预设，但合并、同名副本与撤销备份仍走同一套逻辑。
+    @discardableResult
+    func importPresetDeepLink(_ link: PresetDeepLink) throws -> PresetImportSummary {
+        try applyImportedPresets([link.preset])
+    }
+
+    @discardableResult
+    private func applyImportedPresets(_ incoming: [PresetSnapshot]) throws -> PresetImportSummary {
+        let result = PresetArchiveCodec.merge(incoming, into: savedPresets)
         let recovery = PresetImportRecovery(previous: savedPresets, imported: result.presets)
         let recoveryData = try JSONEncoder().encode(recovery)
         defaults.set(recoveryData, forKey: Key.presetImportRecovery)
@@ -1070,6 +1159,12 @@ class AppState: NSObject, ObservableObject {
 
     func appRule(for bundleID: String?) -> AppRule? {
         AppRuleLogic.resolving(bundleID: bundleID, in: appRules)
+    }
+
+    /// 标注控制器进入 / 退出时调用；只改内存状态，不写 UserDefaults。
+    func setAnnotating(_ value: Bool) {
+        guard isAnnotating != value else { return }
+        isAnnotating = value
     }
 
     /// 演示模式：进入时把会被改动的设置拍个快照，退出时逐项还原。
@@ -1169,8 +1264,16 @@ class AppState: NSObject, ObservableObject {
             clickSoundVolume: clickSoundVolume,
             keystrokeHUDEnabled: keystrokeHUDEnabled,
             keystrokeHUDSize: keystrokeHUDSizeRaw,
+            keystrokeHUDPlacement: keystrokeHUDPlacementRaw,
             keystrokeHUDLineCount: keystrokeHUDLineCount,
-            keystrokeHUDShowShortcutsOnly: keystrokeHUDShowShortcutsOnly
+            keystrokeHUDShowShortcutsOnly: keystrokeHUDShowShortcutsOnly,
+            annotationHotKeySpec: annotationHotKeySpec.storageValue,
+            annotationHotkeyEnabled: annotationHotkeyEnabled,
+            annotationAutoEraseEnabled: annotationAutoEraseEnabled,
+            annotationAutoEraseSeconds: annotationAutoEraseSeconds,
+            magnifierHotKeySpec: magnifierHotKeySpec.storageValue,
+            magnifierHotkeyEnabled: magnifierHotkeyEnabled,
+            magnifierZoom: magnifierZoom
         )
     }
 
@@ -1195,6 +1298,23 @@ class AppState: NSObject, ObservableObject {
         if let enabled = backup.presentationHotkeyEnabled {
             presentationHotkeyEnabled = enabled
         }
+        if let spec = HotKeySpec(storageValue: backup.annotationHotKeySpec ?? ""), spec.isValid {
+            annotationHotKeySpec = spec
+        }
+        if let enabled = backup.annotationHotkeyEnabled {
+            annotationHotkeyEnabled = enabled
+        }
+        if let enabled = backup.annotationAutoEraseEnabled {
+            annotationAutoEraseEnabled = enabled
+        }
+        if let seconds = backup.annotationAutoEraseSeconds {
+            annotationAutoEraseSeconds = AnnotationAutoErase.clamped(seconds)
+        }
+        if let spec = HotKeySpec(storageValue: backup.magnifierHotKeySpec ?? ""), spec.isValid {
+            magnifierHotKeySpec = spec
+        }
+        if let enabled = backup.magnifierHotkeyEnabled { magnifierHotkeyEnabled = enabled }
+        if let zoom = backup.magnifierZoom, [2, 4, 6].contains(zoom) { magnifierZoom = zoom }
         if let enabled = backup.clickSoundEnabled { clickSoundEnabled = enabled }
         if let style = backup.clickSoundStyle, ClickSoundStyle(rawValue: style) != nil {
             clickSoundStyleRaw = style
@@ -1205,6 +1325,10 @@ class AppState: NSObject, ObservableObject {
         if let enabled = backup.keystrokeHUDEnabled { keystrokeHUDEnabled = enabled }
         if let size = backup.keystrokeHUDSize {
             keystrokeHUDSizeRaw = min(max(size, 0), 2)
+        }
+        if let placement = backup.keystrokeHUDPlacement,
+           KeystrokeHUDPlacement(rawValue: placement) != nil {
+            keystrokeHUDPlacementRaw = placement
         }
         if let lines = backup.keystrokeHUDLineCount {
             keystrokeHUDLineCount = min(max(lines, 1), 3)
@@ -1246,6 +1370,14 @@ class AppState: NSObject, ObservableObject {
         rightClickEnabled = true
         hotKeySpec = .default
         presentationHotKeySpec = .presentationDefault
+        annotationHotKeySpec = .annotationDefault
+        annotationHotkeyEnabled = true
+        annotationAutoEraseEnabled = true
+        annotationAutoEraseSeconds = AnnotationAutoErase.defaultSeconds
+        magnifierHotKeySpec = .magnifierDefault
+        magnifierHotkeyEnabled = true
+        magnifierZoom = 2
+        keystrokeHUDPlacementRaw = KeystrokeHUDPlacement.bottomCenter.rawValue
         appRules = []
         excludedApps = []
         autoSilenceInFullScreen = true
@@ -1285,6 +1417,8 @@ final class HotKeyManager: ObservableObject {
         switch slot {
         case .toggle: return AppState.shared.hotKeySpec
         case .presentation: return AppState.shared.presentationHotKeySpec
+        case .annotation: return AppState.shared.annotationHotKeySpec
+        case .magnifier: return AppState.shared.magnifierHotKeySpec
         }
     }
 
@@ -1292,6 +1426,8 @@ final class HotKeyManager: ObservableObject {
         switch slot {
         case .toggle: return AppState.shared.hotkeyEnabled
         case .presentation: return AppState.shared.presentationHotkeyEnabled
+        case .annotation: return AppState.shared.annotationHotkeyEnabled
+        case .magnifier: return AppState.shared.magnifierHotkeyEnabled
         }
     }
 
@@ -1300,6 +1436,8 @@ final class HotKeyManager: ObservableObject {
     }
 
     func sync() {
+        // 重新注册会丢掉正在按住的旧快捷键的 release 事件，先收起镜片。
+        MagnifierController.shared.hide()
         unregister()
         guard HotKeySlot.allCases.contains(where: { isEnabled($0) }) else { return }
         installHandlerIfNeeded()
@@ -1343,6 +1481,12 @@ final class HotKeyManager: ObservableObject {
         case .presentation:
             AppState.shared.presentationHotKeySpec = spec
             AppState.shared.presentationHotkeyEnabled = true
+        case .annotation:
+            AppState.shared.annotationHotKeySpec = spec
+            AppState.shared.annotationHotkeyEnabled = true
+        case .magnifier:
+            AppState.shared.magnifierHotKeySpec = spec
+            AppState.shared.magnifierHotkeyEnabled = true
         }
     }
 
@@ -1378,6 +1522,8 @@ final class HotKeyManager: ObservableObject {
         switch slot {
         case .toggle: apply(.default, for: slot)
         case .presentation: apply(.presentationDefault, for: slot)
+        case .annotation: apply(.annotationDefault, for: slot)
+        case .magnifier: apply(.magnifierDefault, for: slot)
         }
     }
 
@@ -1400,15 +1546,15 @@ final class HotKeyManager: ObservableObject {
 
     private func installHandlerIfNeeded() {
         guard handlerRef == nil else { return }
-        var eventType = EventTypeSpec(
-            eventClass: OSType(kEventClassKeyboard),
-            eventKind: UInt32(kEventHotKeyPressed)
-        )
+        var eventTypes = [
+            EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed)),
+            EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyReleased))
+        ]
         InstallEventHandler(
             GetApplicationEventTarget(),
             clickBoomHotKeyHandler,
-            1,
-            &eventType,
+            eventTypes.count,
+            &eventTypes,
             nil,
             &handlerRef
         )
@@ -1432,11 +1578,20 @@ nonisolated private func clickBoomHotKeyHandler(
             &hotKeyID
         )
     }
-    let slot = HotKeySlot(rawValue: hotKeyID.id) ?? .toggle
+    guard let slot = HotKeySlot(rawValue: hotKeyID.id) else { return OSStatus(eventNotHandledErr) }
+    let isReleased = event.map { GetEventKind($0) == UInt32(kEventHotKeyReleased) } ?? false
     Task { @MainActor in
+        if slot == .magnifier {
+            if isReleased { MagnifierController.shared.hide() }
+            else { MagnifierController.shared.show() }
+            return
+        }
+        guard !isReleased else { return }
         switch slot {
         case .toggle: AppState.shared.toggleEnabled()
         case .presentation: AppState.shared.togglePresentationMode()
+        case .annotation: AnnotationController.shared.toggle()
+        case .magnifier: break
         }
     }
     return noErr
@@ -1445,11 +1600,11 @@ nonisolated private func clickBoomHotKeyHandler(
 // MARK: - 应用信息
 enum AppInfo {
     static var shortVersion: String {
-        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.8.0"
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.14.0"
     }
 
     static var buildNumber: String {
-        Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "23"
+        Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "31"
     }
 
     static var version: String {
@@ -1618,7 +1773,7 @@ final class InputPermission: ObservableObject {
             object: nil,
             queue: .main
         ) { [weak self] _ in
-            Task { @MainActor in self?.refresh() }
+            Task { @MainActor [weak self] in self?.refresh() }
         }
     }
 
@@ -1776,6 +1931,7 @@ struct MenuBarLabel: View {
 struct MenuBarQuickPanel: View {
     @Environment(\.openWindow) private var openWindow
     @StateObject private var appState = AppState.shared
+    @StateObject private var annotation = AnnotationController.shared
     @StateObject private var loginItem = LaunchAtLogin.shared
     @StateObject private var update = UpdateChecker.shared
     @StateObject private var hotkey = HotKeyManager.shared
@@ -1870,6 +2026,18 @@ struct MenuBarQuickPanel: View {
                 .controlSize(.small)
                 .tint(appState.isPresentationMode ? Color.orange : Color.accentColor)
                 .help("临时跳过全屏静默与免打扰，并打开键盘 HUD；退出后恢复原设置")
+
+                Button {
+                    annotation.toggle()
+                } label: {
+                    Label(annotation.isPinned ? "继续绘制" : (annotation.isActive ? "退出标注" : "屏幕标注"),
+                          systemImage: annotation.isActive ? "pencil.tip.crop.circle.fill" : "pencil.tip.crop.circle")
+                        .font(.system(size: 11, weight: .medium))
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .tint(annotation.isActive ? Color.orange : Color.accentColor)
+                .help("在屏幕上绘制；F 固定标注并操作原 App，快捷键可回来继续绘制")
 
                 Toggle(isOn: $appState.keystrokeHUDEnabled) {
                     Label("键盘 HUD", systemImage: "keyboard")
@@ -2159,6 +2327,8 @@ struct QuickSlider: View {
 // MARK: - 3. 控制面板视图 (Modern UI)
 struct ControlPanelView: View {
     @StateObject var appState = AppState.shared
+    @StateObject private var annotation = AnnotationController.shared
+    @StateObject private var magnifier = MagnifierController.shared
     @StateObject private var keystrokeHUD = KeystrokeHUDController.shared
     @StateObject private var loginItem = LaunchAtLogin.shared
     @StateObject private var permission = InputPermission.shared
@@ -2168,13 +2338,10 @@ struct ControlPanelView: View {
     @State private var showResetConfirm = false
     @State private var showSavePreset = false
     @State private var presetName = ""
-    @State private var presetTransferMessage: String?
     @State private var presetSearchText = ""
     @State private var favoritePresetsOnly = false
     @State private var renamingPreset: PresetSnapshot?
     @State private var renamedPresetName = ""
-    @State private var pendingPresetImport: Data?
-    @State private var presetImportPreview = ""
     @State private var selectableApps: [ExcludedApp] = []
     @State private var exclusionSearchText = ""
     @State private var settingsBackupMessage: String?
@@ -2252,20 +2419,34 @@ struct ControlPanelView: View {
                 let data = try Data(contentsOf: url)
                 let incoming = try PresetArchiveCodec.decode(data)
                 let summary = PresetArchiveCodec.merge(incoming, into: appState.savedPresets).summary
-                presetImportPreview = "新增 \(summary.added) 个，更新 \(summary.updated) 个，同名改名 \(summary.renamed) 个。\n导入前自动备份现有预设，之后可撤销。"
+                appState.presetImportPreview = "新增 \(summary.added) 个，更新 \(summary.updated) 个，同名改名 \(summary.renamed) 个。\n导入前自动备份现有预设，之后可撤销。"
                 if incoming.count > PresetArchiveCodec.maxPresetsPerImport {
-                    presetImportPreview += "\n本文件有 \(incoming.count) 个预设，本次仅导入前 \(PresetArchiveCodec.maxPresetsPerImport) 个。"
+                    appState.presetImportPreview += "\n本文件有 \(incoming.count) 个预设，本次仅导入前 \(PresetArchiveCodec.maxPresetsPerImport) 个。"
                 }
-                pendingPresetImport = data
+                appState.pendingPresetImport = data
             } catch {
-                presetTransferMessage = "导入失败：\(error.localizedDescription)"
+                appState.presetTransferNotice = "导入失败：\(error.localizedDescription)"
             }
+        }
+    }
+
+    /// 把一个预设编码成 clickboom://preset 链接放进剪贴板。
+    /// 链接自身带导出时间无关的完整参数，对方点开就能看到摘要并导入。
+    private func sharePreset(_ preset: PresetSnapshot) {
+        let sender = PresetDeepLinkCodec.sanitizedSender(NSFullUserName())
+        do {
+            let url = try PresetDeepLinkCodec.encode(preset, sender: sender)
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(url.absoluteString, forType: .string)
+            appState.presetTransferNotice = "已复制「\(preset.name)」的分享链接（\(url.absoluteString.utf8.count) 字节）。发给对方点开即可导入。"
+        } catch {
+            appState.presetTransferNotice = "生成分享链接失败：\(error.localizedDescription)"
         }
     }
 
     private func exportPresets() {
         guard !appState.savedPresets.isEmpty else {
-            presetTransferMessage = "当前还没有自定义预设可以导出。"
+            appState.presetTransferNotice = "当前还没有自定义预设可以导出。"
             return
         }
         do {
@@ -2283,13 +2464,13 @@ struct ControlPanelView: View {
                 }
                 do {
                     try data.write(to: url, options: .atomic)
-                    presetTransferMessage = "已导出 \(appState.savedPresets.count) 个预设。"
+                    appState.presetTransferNotice = "已导出 \(appState.savedPresets.count) 个预设。"
                 } catch {
-                    presetTransferMessage = "导出失败：\(error.localizedDescription)"
+                    appState.presetTransferNotice = "导出失败：\(error.localizedDescription)"
                 }
             }
         } catch {
-            presetTransferMessage = "导出失败：\(error.localizedDescription)"
+            appState.presetTransferNotice = "导出失败：\(error.localizedDescription)"
         }
     }
     
@@ -2557,11 +2738,15 @@ struct ControlPanelView: View {
                 PresetLibraryView(
                     appState: appState,
                     searchText: $presetSearchText,
-                    favoritesOnly: $favoritePresetsOnly
-                ) { preset in
-                    renamedPresetName = preset.name
-                    renamingPreset = preset
-                }
+                    favoritesOnly: $favoritePresetsOnly,
+                    onRename: { preset in
+                        renamedPresetName = preset.name
+                        renamingPreset = preset
+                    },
+                    onShare: { preset in
+                        sharePreset(preset)
+                    }
+                )
             }
         }
         .alert("重命名预设", isPresented: Binding(
@@ -2579,21 +2764,36 @@ struct ControlPanelView: View {
             Text("名称重复时自动保留为独立名称。")
         }
         .alert("确认导入预设？", isPresented: Binding(
-            get: { pendingPresetImport != nil },
-            set: { if !$0 { pendingPresetImport = nil } }
-        ), presenting: pendingPresetImport) { data in
+            get: { appState.pendingPresetImport != nil },
+            set: { if !$0 { appState.pendingPresetImport = nil } }
+        ), presenting: appState.pendingPresetImport) { data in
             Button("导入") {
-                pendingPresetImport = nil
+                appState.pendingPresetImport = nil
                 do {
                     let summary = try appState.importPresetArchive(from: data)
-                    presetTransferMessage = "导入完成：新增 \(summary.added) 个，更新 \(summary.updated) 个，同名改名 \(summary.renamed) 个。可在「导入 / 导出」中撤销。"
+                    appState.presetTransferNotice = "导入完成：新增 \(summary.added) 个，更新 \(summary.updated) 个，同名改名 \(summary.renamed) 个。可在「导入 / 导出」中撤销。"
                 } catch {
-                    presetTransferMessage = "导入失败：\(error.localizedDescription)"
+                    appState.presetTransferNotice = "导入失败：\(error.localizedDescription)"
                 }
             }
-            Button("取消", role: .cancel) { pendingPresetImport = nil }
+            Button("取消", role: .cancel) { appState.pendingPresetImport = nil }
         } message: { _ in
-            Text(presetImportPreview)
+            Text(appState.presetImportPreview)
+        }
+        .sheet(item: $appState.pendingPresetDeepLinkPrompt) { prompt in
+            PresetDeepLinkSheet(
+                prompt: prompt,
+                onImport: { link in
+                    appState.pendingPresetDeepLinkPrompt = nil
+                    do {
+                        let summary = try appState.importPresetDeepLink(link)
+                        appState.presetTransferNotice = "已导入分享的预设「\(link.preset.name)」：新增 \(summary.added) 个，更新 \(summary.updated) 个，同名改名 \(summary.renamed) 个。可在「导入 / 导出」中撤销。"
+                    } catch {
+                        appState.presetTransferNotice = "导入失败：\(error.localizedDescription)"
+                    }
+                },
+                onClose: { appState.pendingPresetDeepLinkPrompt = nil }
+            )
         }
     }
 
@@ -2952,6 +3152,142 @@ struct ControlPanelView: View {
                             }
                         }
 
+                        SectionCard(icon: "pencil.tip.crop.circle", title: "屏幕标注") {
+                            Toggle("标注模式", isOn: Binding(
+                                get: { annotation.isActive },
+                                set: { enabled in
+                                    if enabled {
+                                        annotation.activate()
+                                    } else {
+                                        annotation.deactivate()
+                                    }
+                                }
+                            ))
+                            .toggleStyle(.switch)
+                            .tint(.orange)
+                            Text("画笔、箭头、矩形、椭圆、文字和编号；颜色跟当前点击效果色一致，另附 6 个常用色。绘制时点击特效和键盘 HUD 自动暂停。")
+                                .font(.system(size: 11))
+                                .foregroundColor(.white.opacity(0.45))
+                                .fixedSize(horizontal: false, vertical: true)
+                            if annotation.isActive {
+                                Label(annotation.isPinned ? "标注已固定：可操作原 App，按标注快捷键继续绘制" : "标注进行中：P/A/R/O/T/N 切工具，F 固定，⌘Z 撤销，Esc 退出",
+                                      systemImage: "record.circle")
+                                    .font(.system(size: 11))
+                                    .foregroundColor(.orange)
+                                if !annotation.isPinned {
+                                    Button("固定并操作原 App") { annotation.pinAndPassThrough() }
+                                        .buttonStyle(.bordered)
+                                        .controlSize(.small)
+                                } else {
+                                    Button("继续绘制") { annotation.resumeDrawing() }
+                                        .buttonStyle(.bordered)
+                                        .controlSize(.small)
+                                }
+                            }
+
+                            Divider().background(Color.white.opacity(0.1))
+
+                            HStack {
+                                Label("标注快捷键", systemImage: "command")
+                                    .font(.system(size: 13, weight: .medium))
+                                    .foregroundColor(.white.opacity(0.8))
+                                Spacer()
+                                HotKeyRecorderButton(slot: .annotation)
+                            }
+                            Toggle("启用标注快捷键", isOn: Binding(
+                                get: { appState.annotationHotkeyEnabled },
+                                set: { newValue in
+                                    appState.annotationHotkeyEnabled = newValue
+                                    HotKeyManager.shared.sync()
+                                }
+                            ))
+                            .toggleStyle(.switch)
+                            .tint(.mint)
+                            Text("默认 \(HotKeySpec.annotationDefault.label)；开关键与演示模式快捷键互不占用。")
+                                .font(.system(size: 11))
+                                .foregroundColor(.white.opacity(0.45))
+                                .fixedSize(horizontal: false, vertical: true)
+                            if appState.annotationHotkeyEnabled, !hotkey.isRegistered(.annotation) {
+                                Label("注册失败，可能被其他 App 占用了", systemImage: "exclamationmark.triangle.fill")
+                                    .font(.system(size: 11))
+                                    .foregroundColor(.orange)
+                            }
+
+                            Divider().background(Color.white.opacity(0.1))
+
+                            Toggle("自动擦除", isOn: Binding(
+                                get: { appState.annotationAutoEraseEnabled },
+                                set: { newValue in
+                                    appState.annotationAutoEraseEnabled = newValue
+                                    annotation.setAutoErase(enabled: newValue, seconds: appState.annotationAutoEraseSeconds)
+                                }
+                            ))
+                            .toggleStyle(.switch)
+                            .tint(.orange)
+                            if appState.annotationAutoEraseEnabled {
+                                HStack {
+                                    Text("最后一笔后保留")
+                                        .font(.system(size: 12))
+                                    Slider(value: Binding(
+                                        get: { appState.annotationAutoEraseSeconds },
+                                        set: { newValue in
+                                            appState.annotationAutoEraseSeconds = newValue
+                                            annotation.setAutoErase(enabled: appState.annotationAutoEraseEnabled, seconds: newValue)
+                                        }
+                                    ), in: AnnotationAutoErase.allowedSeconds, step: 1)
+                                    Text("\(Int(appState.annotationAutoEraseSeconds)) 秒")
+                                        .font(.system(size: 12, weight: .semibold).monospacedDigit())
+                                        .frame(width: 44, alignment: .trailing)
+                                }
+                            }
+                            Text("默认 3 秒；关掉后标注会一直留到手动撤销或退出。")
+                                .font(.system(size: 11))
+                                .foregroundColor(.white.opacity(0.45))
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+
+                        SectionCard(icon: "plus.magnifyingglass", title: "指针放大镜") {
+                            HStack {
+                                Button(magnifier.isVisible ? "关闭放大镜" : "显示放大镜") { magnifier.toggle() }
+                                    .buttonStyle(.bordered)
+                                Spacer()
+                                HotKeyRecorderButton(slot: .magnifier)
+                            }
+                            Picker("倍率", selection: $appState.magnifierZoom) {
+                                Text("2×").tag(2)
+                                Text("4×").tag(4)
+                                Text("6×").tag(6)
+                            }
+                            .pickerStyle(.segmented)
+                            Toggle("启用按住显示快捷键", isOn: Binding(
+                                get: { appState.magnifierHotkeyEnabled },
+                                set: { enabled in
+                                    appState.magnifierHotkeyEnabled = enabled
+                                    HotKeyManager.shared.sync()
+                                }
+                            ))
+                            .toggleStyle(.switch)
+                            .tint(.mint)
+                            Text("默认 \(HotKeySpec.magnifierDefault.label)：按住显示，松开隐藏。只在显示时读取指针周围，不保存画面；首次使用需要屏幕录制权限。")
+                                .font(.system(size: 11))
+                                .foregroundColor(.white.opacity(0.45))
+                                .fixedSize(horizontal: false, vertical: true)
+                            if magnifier.needsPermission {
+                                Button("授予屏幕录制权限") { magnifier.requestPermission() }
+                                    .buttonStyle(.bordered)
+                            }
+                            if let error = magnifier.captureError {
+                                Label(error, systemImage: "exclamationmark.triangle.fill")
+                                    .font(.system(size: 11))
+                                    .foregroundColor(.orange)
+                            }
+                            if appState.magnifierHotkeyEnabled, !hotkey.isRegistered(.magnifier) {
+                                Label("快捷键注册失败，可能被其他 App 占用了", systemImage: "exclamationmark.triangle.fill")
+                                    .font(.system(size: 11))
+                                    .foregroundColor(.orange)
+                            }
+                        }
+
                         SectionCard(icon: "keyboard", title: "键盘与快捷键") {
                             Toggle("显示键盘 HUD", isOn: $appState.keystrokeHUDEnabled)
                                 .toggleStyle(.switch)
@@ -2968,6 +3304,13 @@ struct ControlPanelView: View {
                                     }
                                 }
                                 .pickerStyle(.segmented)
+
+                                Picker("位置", selection: $appState.keystrokeHUDPlacementRaw) {
+                                    ForEach(KeystrokeHUDPlacement.allCases) { placement in
+                                        Text(placement.title).tag(placement.rawValue)
+                                    }
+                                }
+                                .pickerStyle(.menu)
 
                                 Picker("保留行数", selection: $appState.keystrokeHUDLineCount) {
                                     Text("1 行").tag(1)
@@ -3297,14 +3640,14 @@ struct ControlPanelView: View {
             Text("会保存当前效果、颜色、粒子、动画和 Emoji；同名预设直接覆盖。")
         }
         .alert("预设导入 / 导出", isPresented: Binding(
-            get: { presetTransferMessage != nil },
+            get: { appState.presetTransferNotice != nil },
             set: { isPresented in
-                if !isPresented { presetTransferMessage = nil }
+                if !isPresented { appState.presetTransferNotice = nil }
             }
         )) {
-            Button("好") { presetTransferMessage = nil }
+            Button("好") { appState.presetTransferNotice = nil }
         } message: {
-            Text(presetTransferMessage ?? "")
+            Text(appState.presetTransferNotice ?? "")
         }
         .onAppear { refreshSelectableApps() }
         .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didLaunchApplicationNotification)) { _ in
@@ -3555,6 +3898,7 @@ struct SavedPresetChip: View {
     let onFavorite: () -> Void
     let onMoveUp: () -> Void
     let onMoveDown: () -> Void
+    let onShare: () -> Void
     let canMoveUp: Bool
     let canMoveDown: Bool
 
@@ -3573,6 +3917,16 @@ struct SavedPresetChip: View {
             }
             .buttonStyle(.plain)
             .help(preset.name)
+
+            Button(action: onShare) {
+                Image(systemName: "link")
+                    .font(.system(size: 9, weight: .semibold))
+                    .foregroundColor(.white.opacity(0.4))
+                    .padding(4)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("复制分享链接")
 
             Button(action: onDelete) {
                 Image(systemName: "xmark")
@@ -3593,6 +3947,7 @@ struct SavedPresetChip: View {
             Button(preset.isFavorite == true ? "取消收藏" : "收藏", action: onFavorite)
             Button("重命名…", action: onRename)
             Button("复制预设", action: onDuplicate)
+            Button("复制分享链接", action: onShare)
             Divider()
             Button("上移", action: onMoveUp).disabled(!canMoveUp)
             Button("下移", action: onMoveDown).disabled(!canMoveDown)
@@ -3776,13 +4131,22 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         openPanelOnFirstLaunchIfNeeded()
         HotKeyManager.shared.sync()
         KeystrokeHUDController.shared.start()
+        ScreenshotClickGuard.shared.startIfPermitted()
         startupLog.info("launch inputMonitoring=\(InputPermission.shared.isGranted, privacy: .public) hudEnabled=\(AppState.shared.keystrokeHUDEnabled, privacy: .public)")
         UpdateChecker.shared.checkIfDue()
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        MagnifierController.shared.hide()
         KeystrokeHUDController.shared.stop()
+        ScreenshotClickGuard.shared.stop()
         RuntimeController.shared.stop()
+    }
+
+    /// 预设分享深链（1.13）：clickboom://preset?… 由系统交给这里。
+    /// 外部链接先解析校验，确认后才写入，不直接改预设库。
+    func application(_ application: NSApplication, open urls: [URL]) {
+        PresetDeepLinkRouter.handle(urls)
     }
 
     /// 第一次安装后主动亮一次面板，免得用户以为没打开；之后启动只留在菜单栏。
@@ -3806,6 +4170,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     /// 插拔显示器、改分辨率、调整排列方式时重建覆盖层尺寸
     @objc private func screenParametersChanged() {
         layoutOverlay()
+        AnnotationController.shared.screensChanged()
     }
 
     private let startupLog = Logger(subsystem: "mumu.AIGG.clickBoom", category: "keystroke")
@@ -3840,6 +4205,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidBecomeActive(_ notification: Notification) {
         // 从系统设置改完权限 / 登录项切回来时刷新状态
         InputPermission.shared.refresh()
+        ScreenshotClickGuard.shared.startIfPermitted()
         LaunchAtLogin.shared.refresh()
     }
 }
@@ -3872,7 +4238,11 @@ class EffectEngine: ObservableObject {
         self.init(state: .shared)
     }
 
-    init(state: AppState, budgetStore: EffectBudgetStore = .shared) {
+    convenience init(state: AppState) {
+        self.init(state: state, budgetStore: .shared)
+    }
+
+    init(state: AppState, budgetStore: EffectBudgetStore) {
         self.state = state
         self.budgetStore = budgetStore
         // 预算降级时立即裁剪已有元素；升级不会补回已丢弃的粒子。
@@ -5040,7 +5410,7 @@ final class GlobalMouseMonitor: ObservableObject {
         stopClicks()
         clickConfiguration = configuration
         let generation = clickGeneration
-        var mask: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown, .otherMouseDown]
+        var mask: NSEvent.EventTypeMask = [.leftMouseDown, .leftMouseUp, .rightMouseDown, .otherMouseDown]
         if tracksLongPress {
             mask.formUnion([.leftMouseUp, .rightMouseUp, .otherMouseUp,
                             .leftMouseDragged, .rightMouseDragged, .otherMouseDragged])
@@ -5065,6 +5435,7 @@ final class GlobalMouseMonitor: ObservableObject {
     }
 
     private func handleClick(_ input: ClickInput, engine: EffectEngine?, generation: Int) {
+        if input.kind == .leftDown, ScreenshotClickGuard.shared.consumeLeftClick(phase: input.phase) { return }
         guard generation == clickGeneration, let configuration = clickConfiguration, let engine,
               InputMapping.supports(input.kind, rightClickEnabled: configuration.rightClickEnabled) else { return }
         // 拖拽只用于取消候选，不在每个拖拽事件重新检查前台窗口。

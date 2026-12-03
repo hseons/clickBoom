@@ -2,6 +2,41 @@ import AppKit
 import Combine
 import SwiftUI
 
+nonisolated enum KeystrokeHUDPlacement: String, CaseIterable, Identifiable {
+    case bottomCenter
+    case bottomLeft
+    case nearPointer
+
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .bottomCenter: return "底部居中"
+        case .bottomLeft: return "左下角"
+        case .nearPointer: return "跟随指针"
+        }
+    }
+
+    func origin(size: CGSize, visible: CGRect, mouse: CGPoint) -> CGPoint {
+        let proposed: CGPoint
+        switch self {
+        case .bottomCenter:
+            proposed = CGPoint(x: visible.midX - size.width / 2, y: visible.minY + 96)
+        case .bottomLeft:
+            proposed = CGPoint(x: visible.minX + 24, y: visible.minY + 96)
+        case .nearPointer:
+            let right = mouse.x + 24
+            let x = right + size.width <= visible.maxX - 8 ? right : mouse.x - size.width - 24
+            let below = mouse.y - size.height - 24
+            let y = below >= visible.minY + 8 ? below : mouse.y + 24
+            proposed = CGPoint(x: x, y: y)
+        }
+        return CGPoint(
+            x: min(max(proposed.x, visible.minX + 8), max(visible.minX + 8, visible.maxX - size.width - 8)),
+            y: min(max(proposed.y, visible.minY + 8), max(visible.minY + 8, visible.maxY - size.height - 8))
+        )
+    }
+}
+
 /// 一个键帽。
 nonisolated struct KeystrokeChip: Identifiable, Equatable {
     let id = UUID()
@@ -128,6 +163,7 @@ final class KeystrokeHUDController: ObservableObject {
         Publishers.MergeMany([
             state.$keystrokeHUDEnabled.map { _ in () }.eraseToAnyPublisher(),
             state.$keystrokeHUDSizeRaw.map { _ in () }.eraseToAnyPublisher(),
+            state.$keystrokeHUDPlacementRaw.map { _ in () }.eraseToAnyPublisher(),
             state.$keystrokeHUDLineCount.map { _ in () }.eraseToAnyPublisher(),
             state.$keystrokeHUDShowShortcutsOnly.map { _ in () }.eraseToAnyPublisher(),
             state.$appRules.map { _ in () }.eraseToAnyPublisher(),
@@ -167,6 +203,8 @@ final class KeystrokeHUDController: ObservableObject {
     private var isAllowed: Bool {
         let state = AppState.shared
         guard state.keystrokeHUDEnabled, InputPermission.shared.isGranted else { return false }
+        // 标注时键盘用于切工具、撤销和输入文字，不能刷一排键帽挡住画布。
+        guard !state.isAnnotating else { return false }
         let status = RuntimeController.shared.status
         if case .excluded = status { return false }
         let frontmost = RuntimeController.shared.targetApp?.bundleID
@@ -254,17 +292,17 @@ final class KeystrokeHUDController: ObservableObject {
         self.panel = panel
     }
 
-    /// 放在指针所在屏幕的底部居中，不挡内容也不跟着鼠标抖。
+    /// 在指针所在屏幕按用户选择定位，尺寸随键帽内容更新。
     private func layout() {
         guard let panel else { return }
         let mouse = NSEvent.mouseLocation
         let screen = NSScreen.screens.first { $0.frame.contains(mouse) } ?? NSScreen.main
         guard let visible = screen?.visibleFrame else { return }
-        let size = panel.frame.size
-        let origin = CGPoint(
-            x: visible.midX - size.width / 2,
-            y: visible.minY + 96
-        )
+        panel.contentView?.layoutSubtreeIfNeeded()
+        if let fitted = panel.contentView?.fittingSize, fitted.width > 0, fitted.height > 0 {
+            panel.setContentSize(fitted)
+        }
+        let origin = AppState.shared.keystrokeHUDPlacement.origin(size: panel.frame.size, visible: visible, mouse: mouse)
         panel.setFrameOrigin(origin)
     }
 

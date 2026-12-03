@@ -24,8 +24,17 @@ nonisolated struct SettingsBackup: Codable, Equatable {
     var clickSoundVolume: Double?
     var keystrokeHUDEnabled: Bool?
     var keystrokeHUDSize: Int?
+    var keystrokeHUDPlacement: String?
     var keystrokeHUDLineCount: Int?
     var keystrokeHUDShowShortcutsOnly: Bool?
+    /// 1.13 新增：屏幕标注快捷键与自动擦除。
+    var annotationHotKeySpec: String?
+    var annotationHotkeyEnabled: Bool?
+    var annotationAutoEraseEnabled: Bool?
+    var annotationAutoEraseSeconds: Double?
+    var magnifierHotKeySpec: String?
+    var magnifierHotkeyEnabled: Bool?
+    var magnifierZoom: Int?
 
     init(
         schemaVersion: Int = SettingsBackupLogic.schemaVersion,
@@ -45,8 +54,16 @@ nonisolated struct SettingsBackup: Codable, Equatable {
         clickSoundVolume: Double? = nil,
         keystrokeHUDEnabled: Bool? = nil,
         keystrokeHUDSize: Int? = nil,
+        keystrokeHUDPlacement: String? = nil,
         keystrokeHUDLineCount: Int? = nil,
-        keystrokeHUDShowShortcutsOnly: Bool? = nil
+        keystrokeHUDShowShortcutsOnly: Bool? = nil,
+        annotationHotKeySpec: String? = nil,
+        annotationHotkeyEnabled: Bool? = nil,
+        annotationAutoEraseEnabled: Bool? = nil,
+        annotationAutoEraseSeconds: Double? = nil,
+        magnifierHotKeySpec: String? = nil,
+        magnifierHotkeyEnabled: Bool? = nil,
+        magnifierZoom: Int? = nil
     ) {
         self.schemaVersion = schemaVersion
         self.hotKeySpec = hotKeySpec
@@ -65,8 +82,16 @@ nonisolated struct SettingsBackup: Codable, Equatable {
         self.clickSoundVolume = clickSoundVolume
         self.keystrokeHUDEnabled = keystrokeHUDEnabled
         self.keystrokeHUDSize = keystrokeHUDSize
+        self.keystrokeHUDPlacement = keystrokeHUDPlacement
         self.keystrokeHUDLineCount = keystrokeHUDLineCount
         self.keystrokeHUDShowShortcutsOnly = keystrokeHUDShowShortcutsOnly
+        self.annotationHotKeySpec = annotationHotKeySpec
+        self.annotationHotkeyEnabled = annotationHotkeyEnabled
+        self.annotationAutoEraseEnabled = annotationAutoEraseEnabled
+        self.annotationAutoEraseSeconds = annotationAutoEraseSeconds
+        self.magnifierHotKeySpec = magnifierHotKeySpec
+        self.magnifierHotkeyEnabled = magnifierHotkeyEnabled
+        self.magnifierZoom = magnifierZoom
     }
 
     /// 把备份里的免打扰字段合进当前设置；旧备份缺少这些字段时保持当前值。
@@ -81,7 +106,7 @@ nonisolated struct SettingsBackup: Codable, Equatable {
 }
 
 enum SettingsBackupLogic {
-    nonisolated static let schemaVersion = 2
+    nonisolated static let schemaVersion = 4
 
     nonisolated static func encode(_ backup: SettingsBackup) throws -> Data {
         let encoder = JSONEncoder()

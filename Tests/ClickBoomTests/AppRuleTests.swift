@@ -128,12 +128,12 @@ final class AppRuleTests: XCTestCase {
 
         let decoded = try SettingsBackupLogic.decode(SettingsBackupLogic.encode(backup))
 
-        XCTAssertEqual(decoded.schemaVersion, 2)
+        XCTAssertEqual(decoded.schemaVersion, SettingsBackupLogic.schemaVersion)
         XCTAssertEqual(decoded.appRules, rules)
         XCTAssertEqual(SettingsBackupLogic.rules(from: decoded), rules)
 
         var newer = backup
-        newer.schemaVersion = 3
+        newer.schemaVersion = SettingsBackupLogic.schemaVersion + 1
         XCTAssertThrowsError(try SettingsBackupLogic.decode(JSONEncoder().encode(newer)))
     }
 

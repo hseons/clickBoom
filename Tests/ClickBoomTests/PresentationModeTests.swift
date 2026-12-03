@@ -117,7 +117,6 @@ final class PresentationModeTests: XCTestCase {
     }
 
     func testPresentationStatusSkipsQuietHoursAndFullScreen() {
-        let app = ExcludedApp(bundleID: "test.app", name: "演示")
         let quietHours = QuietHours(isEnabled: true, startMinutes: 0, endMinutes: 23 * 60 + 59)
 
         let presenting = RuntimeStatus.resolve(

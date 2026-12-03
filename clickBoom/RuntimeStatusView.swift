@@ -66,6 +66,7 @@ struct RuntimeStatusView: View {
         switch runtime.status {
         case .disabled: return "打开总开关后恢复全局特效；预览仍可使用。"
         case .paused: return state.pauseRemainingText
+        case .annotating: return "标注期间点击特效与键盘 HUD 已暂停；按 Esc 退出并恢复。"
         case .quietHours(let schedule): return "\(schedule) 自动静默，结束边界恢复；预览仍可使用。"
         case .excluded: return "切换到其他应用时自动恢复；预览仍可使用。"
         case .fullScreen: return "退出全屏时自动恢复；预览仍可使用。"
@@ -79,6 +80,7 @@ struct RuntimeStatusView: View {
         switch runtime.status {
         case .disabled: return "开启"
         case .paused: return "恢复"
+        case .annotating: return "退出标注"
         case .quietHours: return "免打扰设置"
         case .excluded: return "取消静默"
         case .fullScreen: return "静默设置"
@@ -91,6 +93,7 @@ struct RuntimeStatusView: View {
         switch runtime.status {
         case .disabled: state.isEnabled = true
         case .paused: state.resume()
+        case .annotating: AnnotationController.shared.deactivate()
         case .excluded:
             if let app = runtime.targetApp { state.removeExcludedApp(app) }
         case .quietHours, .fullScreen: showingSilenceSettings = true

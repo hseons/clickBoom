@@ -100,6 +100,7 @@ final class RuntimeController: ObservableObject {
             state.$excludedApps.map { _ in () }.eraseToAnyPublisher(),
             state.$appRules.map { _ in () }.eraseToAnyPublisher(),
             state.$isPresentationMode.map { _ in () }.eraseToAnyPublisher(),
+            state.$isAnnotating.map { _ in () }.eraseToAnyPublisher(),
             state.$autoSilenceInFullScreen.map { _ in () }.eraseToAnyPublisher(),
             state.$quietHoursEnabled.map { _ in () }.eraseToAnyPublisher(),
             state.$quietHoursStartMinutes.map { _ in () }.eraseToAnyPublisher(),
@@ -155,6 +156,7 @@ final class RuntimeController: ObservableObject {
         let next = RuntimeStatus.resolve(
             isEnabled: state.isEnabled,
             isPaused: state.isPaused,
+            isAnnotating: state.isAnnotating,
             isPresentationMode: state.isPresentationMode,
             quietHours: state.quietHours,
             isQuietHoursSkipped: state.isQuietHoursSkipped(at: now()),
@@ -198,6 +200,7 @@ final class RuntimeController: ObservableObject {
         let inQuietHours = state.quietHours.isActive(at: now())
             && !state.isQuietHoursSkipped(at: now())
         let needsFullScreenCheck = state.isEnabled && !state.isPaused
+            && !state.isAnnotating
             && !state.isPresentationMode
             && !inQuietHours
             && excluded == nil && snapshot.app != nil && state.autoSilenceInFullScreen

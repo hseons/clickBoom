@@ -31,6 +31,18 @@ struct HotKeySpec: Equatable {
         modifiers: UInt32(controlKey | optionKey)
     )
 
+    /// 屏幕标注默认 ⌃⌥D。
+    nonisolated static let annotationDefault = HotKeySpec(
+        keyCode: UInt32(kVK_ANSI_D),
+        modifiers: UInt32(controlKey | optionKey)
+    )
+
+    /// 按住显示指针放大镜，松开隐藏。
+    nonisolated static let magnifierDefault = HotKeySpec(
+        keyCode: UInt32(kVK_ANSI_M),
+        modifiers: UInt32(controlKey | optionKey)
+    )
+
     /// 是否是可以注册的组合：带 ⌃ / ⌥ / ⌘ 之一，且键码不是纯修饰键。
     nonisolated var isValid: Bool {
         modifiers & Self.requiredModifiers != 0
@@ -154,6 +166,8 @@ struct HotKeySpec: Equatable {
 nonisolated enum HotKeySlot: UInt32, CaseIterable, Identifiable {
     case toggle = 1
     case presentation = 2
+    case annotation = 3
+    case magnifier = 4
 
     var id: UInt32 { rawValue }
 
@@ -161,6 +175,8 @@ nonisolated enum HotKeySlot: UInt32, CaseIterable, Identifiable {
         switch self {
         case .toggle: return "开关特效"
         case .presentation: return "演示模式"
+        case .annotation: return "屏幕标注"
+        case .magnifier: return "指针放大镜"
         }
     }
 }
