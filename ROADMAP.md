@@ -66,7 +66,7 @@
 - 多屏 / 竖屏目前只有单元测试，没有第二块实机屏幕可验收；有外接屏时补一次。
 - 放大镜仍要 Screen Recording，未做。
 
-## 已交付：预设分享深链（待随下一版发版）
+## 已发布：预设分享深链（随 1.14.0）
 
 「一套配色」现在是一条可点链接：`clickboom://preset?v=1&id=…&name=…&from=…&data=…`，`data` 是 base64url 的 `PresetSnapshot` JSON（不带填充）。目标是替掉「导出 JSON 再让对方找导入入口」，不新增第四套导入逻辑。方案与竞品对照见 [docs/next-release-1.13.md](docs/next-release-1.13.md)。
 
@@ -83,19 +83,20 @@
 
 ### 验证记录
 
-- `swift test`：188 个测试全绿（1.13.0 的 173 个 + 本轮 15 个），覆盖往返、摘要文案、编码前 sanitize、超长、版本不符、缺字段、非法 base64 / JSON、缺 `emoji`、粒子数越界、坏枚举、id 不一致、错 scheme / host、sender 清洗、重复导入只更新、同名不同 id 改名、收藏与最近使用被清。
+- `swift test`：205 个测试全绿，其中深链 24 个（13 个编码 / 校验 / 合并用例 + 9 个 `resolve` / `note` / 清场用例 + 2 个路由边界），覆盖往返、摘要文案、编码前 sanitize、超长、版本不符、缺字段、非法 base64 / JSON、缺 `emoji`、粒子数越界、坏枚举、id 不一致、错 scheme / host、sender 清洗、重复导入只更新、同名不同 id 改名、收藏与最近使用被清，以及多条链接只取第一条并说明跳过条数。
 - `xcodebuild -scheme clickBoom -configuration Debug build`：无警告通过；产物 `Info.plist` 里 `CFBundleURLTypes` → `clickboom` 正确，`lsregister` 里能看到 `clickboom:` 绑定。
 - 真机（macOS 27.2.1 / Apple Silicon / 2560×1440，Debug 构建 + `open -a` 投递链接）：合法链接弹出确认 sheet，摘要与分享者正确；点「导入」后提示「已导入分享的预设「深链自测」：新增 1 个，更新 0 个，同名改名 0 个」；再投同一条链接变成「新增 0 个，更新 1 个」，预设列表里仍只有一份；`v=2` 链接提示「分享链接版本 2 暂不支持，当前是 v1」；坏 JSON 链接提示「预设数据不是合法的预设 JSON：JSON 结构不完整或字段类型不符（可能被截断）」。
-- 真机发现的小问题已修：上一轮导入的提示 alert 还开着时再投链接，sheet 会等 alert 关闭后再出现（提示不丢，但看起来像没反应）；坏 JSON 的错误原因原本会带一段英文 `localizedDescription`。
+- 真机发现的小问题已修：坏 JSON 的错误原因原本会带一段英文 `localizedDescription`，改成中文常量。
+- 「点了链接看起来没反应」已修：导入 / 导出提示与待确认的 JSON 导入原本是视图本地状态，深链确认 sheet 要等它被手动关掉才出现。现在三个状态上提到 `AppState`，`PresetDeepLinkRouter.handle` 先清空它们再弹 sheet。实测冷启动投递 0.10 秒、热态 1.22 秒内出现 420pt 确认窗口，且只有这一个 sheet。
 
 ### 遗留
 
-- 提示 alert 未关时的排队行为没有改：sheet 一定会出现，只是延后；如果觉得「点了没反应」不可接受，可在收到深链时先关掉 alert 再弹 sheet，但要避免同帧内先关后弹导致 sheet 不出现。
-- 已发版的 1.13.0 不含这个 scheme；装了旧版的用户点链接会提示没有 App 能打开，需要随下一版发版才会生效。
+- 1.13.0 的安装包不含这个 scheme；装 1.13.0 的用户点链接会提示没有 App 能打开，升级到 1.14.0 后生效。
+- 深链确认 sheet 与撤销提示共用面板的同一位 sheet 位置，同类窗口仍是一次只显示一个；深链已改为先清场，用户主动触发的导入 / 导出提示之间不会互相打断。
 
 ## 下一步建议：1.15 演示场景实测与打磨
 
-1. 先完成 1.14 分发：取得 Developer ID Application 证书与 `notarytool` 凭据，重建带时间戳并公证的 DMG；以 `spctl -a -vv --type execute` 接受、签名校验与 SHA-256 一致作为发布验收。当前只有 Apple Development 证书，离线候选包不满足此条件。
+1. 1.14.0 已用 Apple Development + 时间戳签名发布，但未公证，首次打开需手动放行。要消掉这一步，需要 Developer ID Application 证书与 `notarytool` 凭据，然后 `PUBLISH=1 SIGN_IDENTITY="Developer ID Application: …" NOTARY_PROFILE=clickboom ./scripts/release.sh` 重发；验收标准是 `spctl -a -vv --type execute` 接受。
 2. 用干净账号验收放大镜首次授权、拒绝、授权后返回，以及整屏共享 / 单窗口共享时观众看到的镜片和标注；把可复现问题先修完。验收记录要包含系统版本、共享方式和权限状态。
 3. 接上外接屏后验收主副屏、负坐标、竖屏和插拔屏时的标注固定、HUD 与放大镜定位；目前几何测试通过，缺第二块实机屏幕。至少各录一次屏并核对窗口位置。
 4. 收集 1.14 使用反馈后，再决定是否把演示模式做成可自定义的整套场景。当前已有四种内置场景、自定义预设和按应用规则，只有重复手动调 HUD / 聚光环的需求确实出现时才扩展。
